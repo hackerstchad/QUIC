@@ -1,697 +1,687 @@
-# 📡 QUIC — The Next-Generation Transport Protocol
+# QUIC & HTTP/3 --- Client / Server avec Python et aioquic
 
-<img width="1248" height="832" alt="OIG4" src="https://github.com/user-attachments/assets/063712df-87ba-4323-aa1c-9af17ddc0779" />
+**Laboratoire pratique de Network Engineering, programmation réseau et
+cybersécurité sur BlackArch Linux.**
 
+Ce projet montre comment construire un serveur et un client Python qui
+communiquent avec **QUIC**, **TLS 1.3** et **HTTP/3**, à l'aide de la
+bibliothèque `aioquic`.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Protocol-QUIC-00C853?style=for-the-badge&logo=googlechrome&logoColor=white" alt="QUIC Protocol">
-  <img src="https://img.shields.io/badge/RFC-9000-blue?style=for-the-badge&logo=ietf&logoColor=white" alt="RFC">
-  <img src="https://img.shields.io/badge/HTTP/3-Enabled-FF6D00?style=for-the-badge&logo=cloudflare&logoColor=white" alt="HTTP/3">
-  <img src="https://img.shields.io/badge/Security-TLS_1.3-6A1B9A?style=for-the-badge&logo=openssl&logoColor=white" alt="TLS 1.3">
-</p>
+> Ce README est un guide de laboratoire. Les certificats auto-signés et
+> la désactivation de la vérification TLS sont réservés aux tests
+> locaux. Ne les utilisez pas en production.
 
----
+## Sommaire
 
-## Table des matières
+1.  [Objectifs](#objectifs)
+2.  [Architecture](#architecture)
+3.  [Prérequis](#prérequis)
+4.  [Installation sur BlackArch](#installation-sur-blackarch)
+5.  [Créer le projet](#créer-le-projet)
+6.  [Générer le certificat de test](#générer-le-certificat-de-test)
+7.  [Créer le serveur HTTP/3](#créer-le-serveur-http3)
+8.  [Créer le client HTTP/3](#créer-le-client-http3)
+9.  [Lancer et tester](#lancer-et-tester)
+10. [Tester entre deux ordinateurs](#tester-entre-deux-ordinateurs)
+11. [Observer le trafic avec
+    Wireshark](#observer-le-trafic-avec-wireshark)
+12. [Comprendre le chemin d'une
+    requête](#comprendre-le-chemin-dune-requête)
+13. [Dépannage](#dépannage)
+14. [Sécurité et publication sur
+    GitHub](#sécurité-et-publication-sur-github)
+15. [Exercices avancés](#exercices-avancés)
 
-1. [Introduction](#1-introduction)
-2. [Qu'est-ce que QUIC ?](#2-quest-ce-que-quic-)
-3. [Historique et contexte](#3-historique-et-contexte)
-4. [Architecture et principes fondamentaux](#4-architecture-et-principes-fondamentaux)
-5. [Comparaison TCP/TLS/HTTP vs QUIC/HTTP3](#5-comparaison-tcptlshttp-vs-quichttp3)
-6. [Handshake QUIC](#6-handshake-quic)
-7. [Multiplexing sans Head-of-Line Blocking](#7-multiplexing-sans-head-of-line-blocking)
-8. [Contrôle de congestion avancé](#8-contrôle-de-congestion-avancé)
-9. [Migration de connexion](#9-migration-de-connexion)
-10. [Sécurité et confidentialité](#10-sécurité-et-confidentialité)
-11. [Format des packets QUIC](#11-format-des-packets-quic)
-12. [Frames QUIC essentielles](#12-frames-quic-essentielles)
-13. [HTTP/3 sur QUIC](#13-http3-sur-quic)
-14. [Implémentations majeures](#14-implémentations-majeures)
-15. [Déploiement et adoption](#15-déploiement-et-adoption)
-16. [Outils et commandes](#16-outils-et-commandes)
-17. [Exemples de code](#17-exemples-de-code)
-18. [Debugging et analyse de trafic](#18-debugging-et-analyse-de-trafic)
-19. [Performances et benchmarks](#19-performances-et-benchmarks)
-20. [Livres recommandés](#20-livres-recommandés)
-21. [Ressources en ligne](#21-ressources-en-ligne)
-22. [FAQ](#22-faq)
-23. [Glossaire](#23-glossaire)
-24. [Conclusion](#24-conclusion)
-25. [Licence](#25-licence)
+## Objectifs
 
----
+À la fin de ce laboratoire, vous saurez :
 
-## 1. Introduction
+-   créer un serveur QUIC en Python ;
+-   créer un client qui établit une connexion QUIC ;
+-   envoyer une requête HTTP/3 `GET` ;
+-   recevoir et afficher la réponse du serveur ;
+-   comprendre le rôle de UDP, QUIC, TLS 1.3 et HTTP/3 ;
+-   générer un certificat de test avec OpenSSL ;
+-   observer les paquets réseau avec Wireshark.
 
-QUIC (Quick UDP Internet Connections) est un protocole de transport réseau de nouvelle génération développé initialement par Google, puis standardisé par l'IETF (Internet Engineering Task Force). Il repose sur UDP et intègre nativement la sécurité (TLS 1.3), le multiplexage, le contrôle de congestion et la migration de connexion. QUIC est la fondation de HTTP/3, la dernière version majeure du protocole du Web.
+## Architecture
 
-Ce README offre une documentation avancée, complète et pratique sur QUIC : définitions, architecture, commandes, code, ressources, livres, outils et bonnes pratiques.
-
----
-
-## 2. Qu'est-ce que QUIC ?
-
-QUIC est un protocole de transport :
-
-- **Orienté connexion** : établit une session entre client et serveur.
-- **Basé sur UDP** : utilise le port 443/UDP par défaut, mais fonctionne sur tout port UDP.
-- **Sécurisé par défaut** : intègre TLS 1.3, aucune connexion en clair.
-- **Multiplexé** : plusieurs flux indépendants sur une seule connexion.
-- **Résilient** : migration de connexion sans interruption (changement d'IP, de réseau).
-- **Rapide** : handshake combiné transport + sécurité en un seul aller-retour (0-RTT possible).
-
-### Pourquoi QUIC ?
-
-| Problème TCP/HTTP2 | Solution QUIC |
-|--------------------|---------------|
-| Head-of-Line Blocking au niveau TCP | Multiplexage indépendant par flux |
-| Handshake TCP + TLS en plusieurs RTT | Handshake 1-RTT, 0-RTT possible |
-| Reconnexion lente après changement d'IP | Migration de connexion par ID |
-| Latence élevée sur mobile/WiFi | Récupération rapide, contrôle de congestion moderne |
-| Ossification du protocole TCP | Encapsulation dans UDP, extensible |
-
----
-
-## 3. Historique et contexte
-
-- **2012** : Google commence le développement de QUIC pour améliorer Chrome et YouTube.
-- **2013** : Premières expérimentations publiques dans Chrome.
-- **2015** : Soumission à l'IETF pour standardisation.
-- **2018** : HTTP-over-QUIC renommé HTTP/3.
-- **2021** : Publication des RFCs 8999, 9000, 9001, 9002, 9114 (HTTP/3).
-- **2022-2024** : Adoption massive par Cloudflare, Google, Meta, Fastly, Apple, Microsoft.
-
-### RFCs clés
-
-| RFC | Titre | Lien |
-|-----|-------|------|
-| RFC 8999 | Version-Independent Properties of QUIC | https://tools.ietf.org/html/rfc8999 |
-| RFC 9000 | QUIC: A UDP-Based Multiplexed and Secure Transport | https://tools.ietf.org/html/rfc9000 |
-| RFC 9001 | Using TLS to Secure QUIC | https://tools.ietf.org/html/rfc9001 |
-| RFC 9002 | QUIC Loss Detection and Congestion Control | https://tools.ietf.org/html/rfc9002 |
-| RFC 9114 | HTTP/3 | https://tools.ietf.org/html/rfc9114 |
-| RFC 9204 | QPACK: Header Compression for HTTP/3 | https://tools.ietf.org/html/rfc9204 |
-| RFC 9308 | Applicability of the QUIC Transport Protocol | https://tools.ietf.org/html/rfc9308 |
-
----
-
-## 4. Architecture et principes fondamentaux
-
-### 4.1 Couches protocolaires
-
-```
-┌─────────────────────────────────────┐
-│           Application               │
-│         (HTTP/3, WebTransport)      │
-├─────────────────────────────────────┤
-│              QUIC                   │
-│  (TLS 1.3, streams, flow control,   │
-│   congestion control, migration)    │
-├─────────────────────────────────────┤
-│               UDP                   │
-├─────────────────────────────────────┤
-│               IP                    │
-└─────────────────────────────────────┘
+``` text
++------------------------+             +-------------------------+
+|         CLIENT         |             |         SERVEUR         |
+|       client.py        |             |        server.py        |
+|                        |             |                         |
+| Requête HTTP/3 GET /    |             | Réception des événements|
+|          |             |             |          |              |
+|          v             |             |          v              |
+|     Flux QUIC          |             |     Flux QUIC           |
+|          |             |             |          |              |
++----------|-------------+             +----------|--------------+
+           |                                       ^
+           |         QUIC + TLS 1.3                |
+           +============ UDP =====================+
+                         port 4433
 ```
 
-### 4.2 Concepts fondamentaux
+**Rôle des composants :**
 
-- **Connection ID** : identifiant unique de connexion, indépendant de l'adresse IP/port.
-- **Packet Number** : numéro de paquet, utilisé pour le contrôle de perte.
-- **Stream** : flux bidirectionnel ou unidirectionnel de données.
-- **Frame** : unité de données à l'intérieur d'un paquet QUIC.
-- **Ack Frame** : accusé de réception.
-- **Crypto Frame** : échange TLS.
-- **Stream Frame** : données applicatives.
+  Élément     Rôle
+  ----------- -------------------------------------------------
+  Python      Langage utilisé pour le client et le serveur
+  `asyncio`   Gestion des opérations asynchrones
+  `aioquic`   Implémentation QUIC et prise en charge HTTP/3
+  UDP         Transport des datagrammes
+  QUIC        Connexion sécurisée et flux multiplexés
+  TLS 1.3     Authentification et chiffrement de la connexion
+  HTTP/3      Format des requêtes et réponses
+  OpenSSL     Création et inspection des certificats
+  Wireshark   Capture et analyse du trafic
 
----
+## Prérequis
 
-## 5. Comparaison TCP/TLS/HTTP vs QUIC/HTTP3
+-   BlackArch Linux ou une distribution compatible Arch Linux ;
+-   accès à un terminal ;
+-   Python 3 ;
+-   OpenSSL ;
+-   une connexion réseau pour installer les paquets ;
+-   Wireshark, facultatif pour l'analyse.
 
-### Tableau comparatif
+## Installation sur BlackArch
 
-| Caractéristique | TCP + TLS 1.2 + HTTP/2 | QUIC + TLS 1.3 + HTTP/3 |
-|-----------------|------------------------|-------------------------|
-| Couche transport | TCP | UDP |
-| Handshake initial | TCP (1 RTT) + TLS (2 RTT) = 3 RTT | 1 RTT (transmission + sécurité) |
-| Reprise de session | TLS resumption (1-2 RTT) | 0-RTT possible |
-| Multiplexage | Oui, mais HoL blocking TCP | Oui, sans HoL blocking |
-| Migration IP | Non (connexion liée à IP/port) | Oui (Connection ID) |
-| Chiffrement | TLS au-dessus de TCP | TLS intégré, presque tout chiffré |
-| Résilience perte | Retransmission TCP classique | Récupération rapide, FEC optionnel |
-| Extensibilité | Faible (ossification) | Forte (champs chiffrés) |
-| Port par défaut | 443/TCP | 443/UDP |
+Mettez à jour le système :
 
----
-
-## 6. Handshake QUIC
-
-### 6.1 Handshake 1-RTT
-
-```
-Client                                      Serveur
-   |                                            |
-   |---- Initial (CHLO + ClientHello TLS) ----->|
-   |                                            |
-   |<--- Handshake (SHLO + ServerHello TLS) ----|
-   |       + certificats + Finished             |
-   |                                            |
-   |---- Handshake (Finished TLS + données) --->|
-   |                                            |
+``` bash
+sudo pacman -Syu
 ```
 
-### 6.2 Handshake 0-RTT
+Installez Python, OpenSSL et les certificats CA :
 
-Si le client possède déjà un ticket TLS et des paramètres de session :
-
-```
-Client                                      Serveur
-   |                                            |
-   |---- Initial (ClientHello + données 0-RTT)->|
-   |                                            |
-   |<--- Handshake (ServerHello + réponse) -----|
-   |                                            |
+``` bash
+sudo pacman -S python openssl ca-certificates ca-certificates-utils ca-certificates-mozilla
 ```
 
-Le 0-RTT permet d'envoyer des données applicatives immédiatement, mais avec des risques de replay. Il est recommandé pour les requêtes idempotentes (GET statiques).
+Actualisez le magasin de certificats :
 
----
-
-## 7. Multiplexing sans Head-of-Line Blocking
-
-Dans HTTP/2 sur TCP, la perte d'un paquet bloque tous les streams. QUIC résout cela en gérant chaque stream indépendamment :
-
-- Chaque stream a son propre contrôle de flux.
-- La perte d'un paquet n'affecte que le stream concerné.
-- Les autres streams continuent d'être livrés.
-
-```
-HTTP/2 sur TCP :
-[Stream 1][Stream 3][Stream 5][Stream 7]
-        \
-         TCP (perte d'un paquet => tout bloqué)
-
-QUIC :
-[Stream 1] ---- UDP Packet A (perte)
-[Stream 3] ---- UDP Packet B (OK)
-[Stream 5] ---- UDP Packet C (OK)
-[Stream 7] ---- UDP Packet D (OK)
+``` bash
+sudo update-ca-trust
 ```
 
----
+Installez Wireshark si vous souhaitez analyser les paquets :
 
-## 8. Contrôle de congestion avancé
-
-QUIC implémente des algorithmes modernes :
-
-- **NewReno** : algorithme par défaut (RFC 9002).
-- **CUBIC** : utilisé par de nombreuses implémentations.
-- **BBR** (Bottleneck Bandwidth and Round-trip propagation time) : développé par Google, optimise le débit et la latence.
-- **ECN** (Explicit Congestion Notification) : support expérimental.
-
-### Comparaison des algorithmes
-
-| Algorithme | Latence | Débit | Réactivité | Utilisation |
-|------------|---------|-------|------------|-------------|
-| NewReno | Moyenne | Bon | Modérée | Référence IETF |
-| CUBIC | Moyenne | Très bon | Modérée | Linux, serveurs |
-| BBR | Faible | Très bon | Rapide | Google, CDN |
-
----
-
-## 9. Migration de connexion
-
-La migration permet à une connexion QUIC de survivre au changement d'adresse IP ou d'interface réseau (WiFi -> 4G, IPv4 -> IPv6).
-
-### Mécanisme
-
-1. Le client envoie un paquet depuis une nouvelle adresse IP avec le même Connection ID.
-2. Le serveur valide la nouvelle adresse via un Path Challenge.
-3. Le client répond par un Path Response.
-4. Le trafic bascule sur le nouveau chemin sans interruption.
-
-```
-Client (IP1)                    Serveur
-   |                                |
-   |==== connexion QUIC active =====|
-   |                                |
-   |  [changement de réseau]        |
-   |                                |
-Client (IP2)                    Serveur
-   |---- Path Challenge + data ---->|
-   |<--- Path Response -------------|
-   |==== connexion migrée ==========|
+``` bash
+sudo pacman -S wireshark-qt
 ```
 
----
+Selon la configuration de BlackArch, le paquet `python-aioquic` peut
+être disponible :
 
-## 10. Sécurité et confidentialité
-
-QUIC intègre TLS 1.3 de manière native :
-
-- Tous les paquets sont authentifiés.
-- Presque tous les en-têtes sont chiffrés.
-- Le numéro de paquet est protégé.
-- Le Connection ID peut être chiffré (RFC 9001).
-- Protection contre l'ossification : les middleboxes ne peuvent pas inspecter/modifier les champs internes.
-
-### Considérations 0-RTT
-
-- Risque de replay d'anciennes requêtes.
-- À utiliser avec parcimonie.
-- Implémenter des anti-replay côté serveur.
-
----
-
-## 11. Format des packets QUIC
-
-### Structure d'un Long Header Packet
-
-```
- 0                   1                   2                   3
- 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-+-+-+-+-+-+-+-+-+
-|1|1|T T|X X X X|
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                         Version (32)                          |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-| DCID Len (8)  |      Destination Connection ID (0..2040)      |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-| SCID Len (8)  |         Source Connection ID (0..2040)        |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                       Packet Number (8/16/24/32)              |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                          Payload (*)                         |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+``` bash
+sudo pacman -S python-aioquic
 ```
 
-### Types de paquets
+Si ce paquet n'est pas disponible, utilisez un environnement virtuel
+Python. Cette méthode évite de modifier l'environnement Python géré par
+le système :
 
-| Type | Utilisation |
-|------|-------------|
-| Initial | Démarrage de connexion, handshake |
-| 0-RTT | Données en 0-RTT |
-| Handshake | Échange TLS |
-| Retry | Redirection serveur, validation d'adresse |
-| Short Header | Données en vol normal |
-| Version Negotiation | Négociation de version |
-
----
-
-## 12. Frames QUIC essentielles
-
-| Frame | Code | Description |
-|-------|------|-------------|
-| PADDING | 0x00 | Remplissage |
-| PING | 0x01 | Test de vivacité |
-| ACK | 0x02-0x03 | Accusé de réception |
-| RESET_STREAM | 0x04 | Réinitialisation d'un stream |
-| STOP_SENDING | 0x05 | Arrêt de réception |
-| CRYPTO | 0x06 | Données TLS |
-| NEW_TOKEN | 0x07 | Jeton pour future connexion |
-| STREAM | 0x08-0x0f | Données de flux |
-| MAX_DATA | 0x10 | Augmentation limite connexion |
-| MAX_STREAM_DATA | 0x11 | Augmentation limite stream |
-| MAX_STREAMS | 0x12-0x13 | Augmentation nombre de streams |
-| DATA_BLOCKED | 0x14 | Blocage de données |
-| STREAM_DATA_BLOCKED | 0x15 | Blocage de stream |
-| STREAMS_BLOCKED | 0x16-0x17 | Blocage de nouveaux streams |
-| NEW_CONNECTION_ID | 0x18 | Nouvel ID de connexion |
-| RETIRE_CONNECTION_ID | 0x19 | Retrait d'un ID |
-| PATH_CHALLENGE | 0x1a | Validation de chemin |
-| PATH_RESPONSE | 0x1b | Réponse validation |
-| CONNECTION_CLOSE | 0x1c-0x1d | Fermeture de connexion |
-| HANDSHAKE_DONE | 0x1e | Handshake terminé (serveur) |
-
----
-
-## 13. HTTP/3 sur QUIC
-
-HTTP/3 est la mapping de HTTP sur QUIC. Il utilise QPACK pour la compression des en-têtes.
-
-### Différences HTTP/2 vs HTTP/3
-
-| Aspect | HTTP/2 | HTTP/3 |
-|--------|--------|--------|
-| Transport | TCP | QUIC/UDP |
-| Sécurité | TLS 1.2/1.3 | TLS 1.3 intégré |
-| Compression headers | HPACK | QPACK |
-| Streams | Dépendants de TCP | Indépendants |
-| Push serveur | Oui (déprécié) | Non dans la RFC initiale |
-| Priorisation | Complexe | Simplifiée |
-
-### Mapping des streams HTTP/3
-
-- Stream 0 : contrôle QPACK encoder.
-- Stream 1 : contrôle QPACK decoder.
-- Stream 2 : flux de contrôle HTTP/3.
-- Streams pairs : serveur -> client (push, optionnel).
-- Streams impairs >= 3 : client -> serveur (requêtes).
-
----
-
-## 14. Implémentations majeures
-
-| Implémentation | Langage | Organisation | Lien |
-|----------------|---------|--------------|------|
-| quiche | Rust | Cloudflare | https://github.com/cloudflare/quiche |
-| aioquic | Python | IETF Hackathon | https://github.com/aiortc/aioquic |
-| ngtcp2 | C | Tatsuhiro Tsujikawa | https://github.com/ngtcp2/ngtcp2 |
-| mvfst | C++ | Meta | https://github.com/facebookincubator/mvfst |
-| MsQuic | C | Microsoft | https://github.com/microsoft/msquic |
-| Chromium QUIC | C++ | Google | https://www.chromium.org/quic |
-| quic-go | Go | Lucas Clemente | https://github.com/quic-go/quic-go |
-| picoquic | C | Private Octopus | https://github.com/private-octopus/picoquic |
-| s2n-quic | Rust | AWS | https://github.com/aws/s2n-quic |
-| quinn | Rust | Quinn contributors | https://github.com/quinn-rs/quinn |
-
----
-
-## 15. Déploiement et adoption
-
-### Navigateurs supportant HTTP/3
-
-- Google Chrome (depuis 2020)
-- Mozilla Firefox (depuis 2021)
-- Microsoft Edge (depuis 2020)
-- Apple Safari (depuis 2021)
-- Opera, Brave, Vivaldi
-
-### CDN et services
-
-- Cloudflare : HTTP/3 activé par défaut.
-- Google Cloud CDN
-- Fastly
-- Akamai
-- AWS CloudFront
-- Facebook / Meta
-
-### Statistiques d'adoption
-
-- Plus de 25% du trafic web mondial utilise HTTP/3 (2024).
-- YouTube, Gmail, Google Search utilisent QUIC en interne.
-- Les réseaux mobiles et les connexions à latence élevée en bénéficient le plus.
-
----
-
-## 16. Outils et commandes
-
-### 16.1 Vérifier le support HTTP/3 d'un site
-
-```bash
-# Avec curl (version >= 7.66.0 avec HTTP/3 support)
-curl --http3 -I https://www.cloudflare.com
-
-# Avec ngtcp2 client (exemple)
-./client https://www.cloudflare.com
-
-# Avec aioquic
-python -m aioquic.h3.cli https://cloudflare-quic.com
+``` bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install aioquic
 ```
 
-### 16.2 Capturer du trafic QUIC
+Vérifiez l'installation :
 
-```bash
-# Avec tcpdump (filtre UDP port 443)
-sudo tcpdump -i any -n -vv udp port 443 -w quic_traffic.pcap
-
-# Avec tshark
-sudo tshark -i any -f "udp port 443" -w quic_traffic.pcap
-
-# Analyser avec Wireshark (support QUIC natif depuis v3.0)
-wireshark quic_traffic.pcap
+``` bash
+python -c "import aioquic; print('aioquic est installé')"
 ```
 
-### 16.3 Tester la connectivité QUIC
+> Si vous utilisez l'environnement virtuel, activez-le avec
+> `source .venv/bin/activate` dans chaque nouveau terminal avant de
+> lancer les scripts.
 
-```bash
-# Test Cloudflare QUIC
-https://cloudflare-quic.com/
+## Créer le projet
 
-# Test HTTP/3 de Google
-https://quic.nginx.org/
+Créez un dossier et entrez dedans :
 
-# Vérifier dans Chrome : chrome://net-export
-# Vérifier dans Firefox : about:networking#http3
+``` bash
+mkdir serveur-quic
+cd serveur-quic
 ```
 
-### 16.4 Serveur HTTP/3 avec aioquic
+Créez les deux fichiers Python :
 
-```bash
-# Installation
-pip install aioquic
-
-# Lancer le serveur HTTP/3 de démonstration
-python -m aioquic.h3.connection
+``` bash
+touch server.py client.py
 ```
 
-### 16.5 Générer un certificat auto-signé pour tests
+Structure attendue :
 
-```bash
-openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 365 -nodes
+``` text
+serveur-quic/
+├── server.py
+├── client.py
+├── cert.pem
+├── key.pem
+└── .venv/             # si vous utilisez un environnement virtuel
 ```
 
----
+Vous pouvez ouvrir les fichiers avec Geany :
 
-## 17. Exemples de code
+``` bash
+geany server.py
+```
 
-### 17.1 Serveur HTTP/3 minimal avec aioquic (Python)
+ou :
 
-```python
-# server.py
+``` bash
+geany client.py
+```
+
+## Générer le certificat de test
+
+QUIC utilise TLS pour sécuriser la connexion. Pour un test local, créez
+un certificat auto-signé et une clé privée avec OpenSSL.
+
+Exécutez cette commande **dans le terminal**, depuis le dossier
+`serveur-quic` :
+
+``` bash
+openssl req -x509 -newkey rsa:2048 \
+  -keyout key.pem \
+  -out cert.pem \
+  -days 365 \
+  -nodes \
+  -subj "/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+```
+
+Vérifiez les fichiers :
+
+``` bash
+ls -l cert.pem key.pem
+```
+
+Inspectez le certificat :
+
+``` bash
+openssl x509 -in cert.pem -text -noout
+```
+
+Vérifiez la clé :
+
+``` bash
+openssl pkey -in key.pem -check
+```
+
+-   `cert.pem` contient le certificat présenté par le serveur.
+-   `key.pem` contient la clé privée du serveur. **Ne la partagez
+    jamais.**
+-   Le certificat auto-signé n'est pas automatiquement reconnu comme
+    fiable par les autres machines.
+
+## Créer le serveur HTTP/3
+
+Placez le code suivant dans `server.py` :
+
+``` python
 import asyncio
-from aioquic.asyncio import serve
+
+from aioquic.asyncio import serve, QuicConnectionProtocol
 from aioquic.quic.configuration import QuicConfiguration
+from aioquic.h3.connection import H3Connection
+from aioquic.h3.events import HeadersReceived, DataReceived
+from aioquic.quic.events import ProtocolNegotiated, StreamDataReceived
+
+
+class HTTP3ServerProtocol(QuicConnectionProtocol):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.http = None
+
+    def quic_event_received(self, event):
+        if isinstance(event, ProtocolNegotiated):
+            self.http = H3Connection(self._quic)
+
+        elif isinstance(event, StreamDataReceived):
+            if self.http is None:
+                return
+
+            for http_event in self.http.handle_event(event):
+                if isinstance(http_event, HeadersReceived):
+                    print("Requête HTTP/3 reçue")
+                    print("Stream ID :", http_event.stream_id)
+                    print("En-têtes :", http_event.headers)
+
+                    self.http.send_headers(
+                        stream_id=http_event.stream_id,
+                        headers=[
+                            (b":status", b"200"),
+                            (b"content-type", b"text/plain; charset=utf-8"),
+                        ],
+                    )
+
+                    self.http.send_data(
+                        stream_id=http_event.stream_id,
+                        data=b"Bonjour depuis le serveur QUIC !",
+                        end_stream=True,
+                    )
+
+            self.transmit()
+
 
 async def main():
     configuration = QuicConfiguration(
         alpn_protocols=["h3"],
         is_client=False,
     )
+
     configuration.load_cert_chain("cert.pem", "key.pem")
 
-    await serve(
+    server = await serve(
         host="0.0.0.0",
         port=4433,
         configuration=configuration,
-        create_protocol=None,
+        create_protocol=HTTP3ServerProtocol,
     )
 
+    print("Serveur QUIC / HTTP/3 en écoute sur UDP 4433")
+
+    try:
+        await asyncio.Future()
+    finally:
+        server.close()
+
+
 if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-### 17.2 Client HTTP/3 minimal avec aioquic
+**Explication du serveur :**
 
-```python
-# client.py
+-   `QuicConfiguration` configure QUIC et annonce le protocole
+    applicatif `h3`.
+-   `load_cert_chain()` charge le certificat et la clé privée.
+-   `serve()` démarre le serveur QUIC.
+-   `create_protocol` indique la classe qui traite les événements de la
+    connexion.
+-   `ProtocolNegotiated` signale que la négociation du protocole est
+    terminée.
+-   `H3Connection` interprète les événements HTTP/3.
+-   `HeadersReceived` indique que les en-têtes d'une requête HTTP/3 ont
+    été reçus.
+-   `send_headers()` prépare les en-têtes de réponse.
+-   `send_data()` envoie le corps de la réponse.
+-   `transmit()` demande à aioquic d'émettre les paquets QUIC générés.
+
+## Créer le client HTTP/3
+
+Placez le code suivant dans `client.py` :
+
+``` python
 import asyncio
-from aioquic.asyncio import connect
+import ssl
+
+from aioquic.asyncio import connect, QuicConnectionProtocol
 from aioquic.quic.configuration import QuicConfiguration
+from aioquic.h3.connection import H3Connection
+from aioquic.h3.events import HeadersReceived, DataReceived
+
+
+class HTTP3Client(QuicConnectionProtocol):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.http = H3Connection(self._quic)
+        self.response = asyncio.get_running_loop().create_future()
+
+    def quic_event_received(self, event):
+        for http_event in self.http.handle_event(event):
+            if isinstance(http_event, HeadersReceived):
+                print("En-têtes reçus :", http_event.headers)
+
+            elif isinstance(http_event, DataReceived):
+                print("Réponse :", http_event.data.decode("utf-8", errors="replace"))
+
+                if http_event.stream_ended and not self.response.done():
+                    self.response.set_result(True)
+
+    async def send_request(self):
+        stream_id = self._quic.get_next_available_stream_id()
+
+        self.http.send_headers(
+            stream_id=stream_id,
+            headers=[
+                (b":method", b"GET"),
+                (b":scheme", b"https"),
+                (b":authority", b"localhost:4433"),
+                (b":path", b"/"),
+            ],
+            end_stream=True,
+        )
+
+        self.transmit()
+        await asyncio.wait_for(self.response, timeout=10)
+
 
 async def main():
-    configuration = QuicConfiguration(alpn_protocols=["h3"], is_client=True)
-    configuration.verify_mode = False  # Test uniquement
+    configuration = QuicConfiguration(
+        is_client=True,
+        alpn_protocols=["h3"],
+        server_name="localhost",
+    )
 
-    async with connect("localhost", 4433, configuration=configuration) as client:
-        reader, writer = await client.create_stream()
-        writer.write(b"GET / HTTP/3\r\nHost: localhost\r\n\r\n")
-        await writer.drain()
-        response = await reader.read()
-        print(response.decode())
+    # LABORATOIRE LOCAL UNIQUEMENT :
+    # cette option désactive la vérification du certificat serveur.
+    # En production, configurez une validation TLS correcte.
+    configuration.verify_mode = ssl.CERT_NONE
+
+    async with connect(
+        "127.0.0.1",
+        4433,
+        configuration=configuration,
+        create_protocol=HTTP3Client,
+    ) as client:
+        print("Connexion QUIC établie")
+        await client.send_request()
+
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-### 17.3 Utiliser curl avec HTTP/3
+**Explication du client :**
 
-```bash
-# Compiler curl avec QUIC (exemple rapide)
-# Sur Debian/Ubuntu avec curl supporté :
-curl --version | grep -i quic
+-   `connect()` initie la connexion vers le serveur.
+-   `H3Connection()` prépare la couche HTTP/3.
+-   `get_next_available_stream_id()` obtient un identifiant de flux
+    QUIC.
+-   `send_headers()` construit les en-têtes de la requête HTTP/3.
+-   `:method = GET` demande une ressource.
+-   `:scheme = https` indique le schéma HTTPS.
+-   `:authority` indique l'autorité ciblée.
+-   `:path = /` demande le chemin racine.
+-   `transmit()` demande l'émission des paquets générés.
+-   `HeadersReceived` et `DataReceived` permettent de traiter la
+    réponse.
 
-# Requête HTTP/3
-curl --http3 -v https://cloudflare-quic.com
+## Lancer et tester
+
+### Terminal 1 --- Démarrer le serveur
+
+Depuis le dossier du projet :
+
+``` bash
+python server.py
 ```
 
-### 17.4 Serveur HTTP/3 avec ngtcp2
+Résultat attendu :
 
-```bash
-# Cloner et compiler ngtcp2
-git clone https://github.com/ngtcp2/ngtcp2.git
-cd ngtcp2
-cmake -B build && cmake --build build
-
-# Lancer le serveur exemple
-./build/examples/server 0.0.0.0 4433 cert.pem key.pem
+``` text
+Serveur QUIC / HTTP/3 en écoute sur UDP 4433
 ```
 
----
+Laissez ce terminal ouvert.
 
-## 18. Debugging et analyse de trafic
+### Terminal 2 --- Démarrer le client
 
-### 18.1 Activer les logs QUIC dans Chrome
+Dans un deuxième terminal, entrez dans le dossier du projet. Si vous
+utilisez un environnement virtuel, activez-le :
 
-1. Ouvrir `chrome://net-export`
-2. Démarrer la capture
-3. Naviguer vers un site HTTP/3
-4. Arrêter et analyser avec `netlog-viewer`
-
-### 18.2 Logs QUIC avec Wireshark
-
-Wireshark decode nativement QUIC depuis la version 3.0. Pour déchiffrer TLS 1.3, exporter le secret depuis le client :
-
-```bash
-# Linux/macOS
-export SSLKEYLOGFILE=/tmp/sslkeys.log
-chromium --ssl-key-log-file=/tmp/sslkeys.log
-
-# Wireshark : Preferences -> Protocols -> TLS -> (Pre)-Master-Secret log filename
+``` bash
+source .venv/bin/activate
 ```
 
-### 18.3 Outils d'analyse
+Puis lancez :
 
-| Outil | Usage |
-|-------|-------|
-| Wireshark | Capture et décodage QUIC |
-| tcpdump/tshark | Capture en ligne de commande |
-| qlog | Format de log standardisé pour QUIC |
-| qvis | Visualisation interactive de qlog (https://qvis.quictools.info/) |
-| chrome://net-export | Capture réseau Chrome |
-| about:networking | Informations réseau Firefox |
+``` bash
+python client.py
+```
 
----
+Résultat attendu côté client :
 
-## 19. Performances et benchmarks
+``` text
+Connexion QUIC établie
+En-têtes reçus : [...]
+Réponse : Bonjour depuis le serveur QUIC !
+```
 
-### Avantages mesurables de QUIC/HTTP3
+Résultat attendu côté serveur :
 
-- **Réduction du Time To First Byte (TTFB)** : jusqu'à 30% sur les connexions mobiles.
-- **Meilleure résilience** : reconnexion instantanée après changement de réseau.
-- **Débit amélioré** : sur les réseaux à forte perte de paquets (satellite, WiFi congest).
-- **Latence réduite** : handshake rapide, 0-RTT.
+``` text
+Requête HTTP/3 reçue
+Stream ID : 0
+En-têtes : [...]
+```
 
-### Benchmarks et études
+Les détails exacts des en-têtes et les identifiants de flux peuvent
+varier.
 
-- Cloudflare blog : https://blog.cloudflare.com/tag/quic/
-- Google QUIC performance : https://www.chromium.org/quic/quic-faq/
-- Fastly HTTP/3 results : https://www.fastly.com/blog
-- Research papers : https://datatracker.ietf.org/rg/qirg/about/
+### Vérifier l'écoute UDP
 
----
+Dans un troisième terminal :
 
-## 20. Livres recommandés
+``` bash
+ss -lunp | grep 4433
+```
 
-| Titre | Auteur | Année | Lien |
-|-------|--------|-------|------|
-| HTTP/3: The Past, Present, and Future of the Web | Robin Marx | 2021 | https://www.smashingmagazine.com/2021/08/http3-core-concepts-part1/ |
-| High Performance Browser Networking | Ilya Grigorik | 2013 (mise à jour continue) | https://hpbn.co/ |
-| QUIC: A UDP-Based Multiplexed and Secure Transport (RFC 9000) | IETF | 2021 | https://tools.ietf.org/html/rfc9000 |
-| HTTP/3 (RFC 9114) | IETF | 2022 | https://tools.ietf.org/html/rfc9114 |
-| Illustrated TLS 1.3 Connection | Michael Driscoll | 2019 | https://tls13.ulfheim.net/ |
-| Understanding QUIC | Various IETF drafts | 2020-2024 | https://datatracker.ietf.org/wg/quic/documents/ |
-| The QUIC Transport Protocol: Design and Internet-Scale Deployment | Langley et al. | 2017 | https://dl.acm.org/doi/10.1145/3098822.3098842 |
-| Network Programming with QUIC and HTTP/3 | Various | 2023 | Rechercher sur Amazon/Leanpub |
+Cette commande permet de vérifier que le serveur écoute sur le port UDP
+4433.
 
----
+## Tester entre deux ordinateurs
 
-## 21. Ressources en ligne
+Commencez par faire fonctionner le test local. Ensuite, connectez les
+deux ordinateurs au même réseau local.
 
-### Documentation officielle
+### Sur l'ordinateur serveur
 
-- IETF QUIC Working Group : https://datatracker.ietf.org/wg/quic/about/
-- RFC 9000 : https://tools.ietf.org/html/rfc9000
-- RFC 9114 (HTTP/3) : https://tools.ietf.org/html/rfc9114
-- Chromium QUIC : https://www.chromium.org/quic
+Trouvez son adresse IP :
 
-### Articles et tutoriels
+``` bash
+hostname -I
+```
 
-- Cloudflare QUIC blog : https://blog.cloudflare.com/tag/quic/
-- Google QUIC FAQ : https://www.chromium.org/quic/quic-faq/
-- HTTP/3 explained : https://http3-explained.haxx.se/
-- QUIC explained : https://quic.xargs.org/
-- Robin Marx blog : https://robinmarx.eu/tag/http3/
+Exemple fictif :
 
-### Outils et visualisation
+``` text
+192.168.1.25
+```
 
-- qvis : https://qvis.quictools.info/
-- qlog : https://datatracker.ietf.org/doc/draft-ietf-quic-qlog-main-schema/
-- Cloudflare QUIC test : https://cloudflare-quic.com/
+Lancez le serveur :
 
-### Communautés
+``` bash
+python server.py
+```
 
-- IETF QUIC mailing list : https://mailarchive.ietf.org/arch/browse/quic/
-- Reddit r/networking : https://www.reddit.com/r/networking/
-- Hacker News : https://news.ycombinator.com/search?q=quic
+Le serveur écoute sur `0.0.0.0`, donc sur les interfaces réseau
+disponibles.
 
----
+### Sur l'ordinateur client
 
-## 22. FAQ
+Installez Python et `aioquic`, puis copiez `client.py` sur cet
+ordinateur.
 
-**Q1 : QUIC remplace-t-il TCP ?**
-R1 : Non, il est complémentaire. TCP reste largement utilisé, mais QUIC gagne du terrain, notamment pour le web et les applications temps réel.
+Dans `client.py`, remplacez l'adresse de connexion :
 
-**Q2 : QUIC fonctionne-t-il derrière un NAT/firewall ?**
-R2 : Oui, via UDP. Certains firewalls bloquent UDP 443, ce qui peut nécessiter un fallback TCP.
+``` python
+"127.0.0.1"
+```
 
-**Q3 : HTTP/3 est-il obligatoire avec QUIC ?**
-R3 : Non, QUIC peut transporter n'importe quel protocole applicatif (WebTransport, DNS over QUIC, etc.).
+par l'adresse IP du serveur, par exemple :
 
-**Q4 : Le 0-RTT est-il sûr ?**
-R4 : Il offre moins de garanties anti-replay. À utiliser pour des requêtes sans effet de bord.
+``` python
+"192.168.1.25"
+```
 
-**Q5 : Comment activer HTTP/3 sur mon site ?**
-R5 : Utilisez un serveur supportant QUIC (nginx 1.25+, Caddy, Cloudflare, LiteSpeed) et un certificat TLS 1.3.
+Adaptez également `server_name` et `:authority` au nom présent dans le
+certificat du serveur. Pour un test sécurisé, le client doit faire
+confiance au certificat ou à l'autorité qui l'a signé. Ne conservez pas
+`ssl.CERT_NONE` pour un réseau réel.
 
-**Q6 : Quels ports utilise QUIC ?**
-R6 : Par défaut 443/UDP, mais tout port UDP est possible.
+### Autoriser UDP 4433
 
-**Q7 : Puis-je inspecter le trafic QUIC ?**
-R7 : Oui, avec Wireshark et le fichier SSLKEYLOGFILE pour déchiffrer TLS 1.3.
+Si UFW est installé et utilisé :
 
----
+``` bash
+sudo ufw allow 4433/udp
+```
 
-## 23. Glossaire
+Vérifiez aussi les règles du pare-feu réellement actif sur votre
+système. Les deux machines doivent pouvoir communiquer sur le réseau.
 
-| Terme | Définition |
-|-------|------------|
-| ALPN | Application-Layer Protocol Negotiation |
-| BBR | Bottleneck Bandwidth and RTT |
-| CID | Connection Identifier |
-| CUBIC | Algorithme de contrôle de congestion |
-| ECN | Explicit Congestion Notification |
-| FEC | Forward Error Correction |
-| HoL | Head-of-Line blocking |
-| H3 | HTTP/3 |
-| IETF | Internet Engineering Task Force |
-| MTU | Maximum Transmission Unit |
-| NAT | Network Address Translation |
-| PN | Packet Number |
-| QPACK | Header compression for HTTP/3 |
-| QUIC | Quick UDP Internet Connections |
-| RTT | Round-Trip Time |
-| SNI | Server Name Indication |
-| TLS | Transport Layer Security |
-| UDP | User Datagram Protocol |
-| 0-RTT | Zero Round-Trip Time |
+## Observer le trafic avec Wireshark
 
----
+Installez Wireshark si nécessaire :
 
-## 24. Conclusion
+``` bash
+sudo pacman -S wireshark-qt
+```
 
-QUIC représente une évolution majeure des protocoles de transport Internet. En combinant transport, sécurité et multiplexage dans une seule couche UDP, il résout les limitations historiques de TCP/TLS/HTTP2 et ouvre la voie à HTTP/3, WebTransport et aux applications réseau de demain. Son adoption par les principaux navigateurs, CDN et cloud providers en fait un standard incontournable pour les ingénieurs réseau, développeurs et architectes système.
+Lancez Wireshark et sélectionnez l'interface réseau utilisée.
 
----
+Utilisez le filtre d'affichage :
 
-## 25. Licence
+``` text
+udp.port == 4433
+```
 
-Ce README est fourni à titre éducatif. Les liens et ressources cités appartiennent à leurs auteurs respectifs. Pour une utilisation commerciale des implémentations QUIC, référez-vous aux licences de chaque projet.
+Vous pourrez observer les datagrammes UDP et les paquets QUIC associés à
+cette communication.
 
----
+**À retenir :** QUIC chiffre les données avec TLS. Le contenu HTTP/3 ne
+sera donc pas nécessairement lisible directement dans la capture. Pour
+l'inspecter, il faut configurer la journalisation des secrets TLS côté
+client et importer le fichier de secrets dans Wireshark.
 
-<p align="center">
-  <strong>QUIC — Fast, Secure, Resilient.</strong><br>
-  <em>Le futur du transport Internet est déjà là.</em>
-</p>
+## Comprendre le chemin d'une requête
+
+1.  Le client appelle `connect()` pour initier une connexion QUIC.
+2.  QUIC et TLS effectuent les négociations nécessaires.
+3.  Le client obtient un identifiant de flux.
+4.  HTTP/3 construit une requête avec ses pseudo-en-têtes.
+5.  `send_headers()` prépare la trame HTTP/3.
+6.  `transmit()` demande à aioquic d'émettre les paquets générés.
+7.  Le serveur reçoit les événements QUIC.
+8.  `H3Connection.handle_event()` interprète les événements HTTP/3.
+9.  Le serveur prépare les en-têtes et le corps de la réponse.
+10. Le client reçoit et affiche la réponse.
+
+## Dépannage
+
+### `ModuleNotFoundError: No module named 'aioquic'`
+
+Activez l'environnement virtuel et installez aioquic :
+
+``` bash
+source .venv/bin/activate
+python -m pip install aioquic
+```
+
+### `FileNotFoundError: cert.pem`
+
+Vérifiez que vous êtes dans le bon dossier :
+
+``` bash
+pwd
+ls -l cert.pem key.pem
+```
+
+### `Address already in use`
+
+Un autre programme utilise déjà le port UDP 4433. Vérifiez :
+
+``` bash
+ss -lunp | grep 4433
+```
+
+Arrêtez proprement l'ancien serveur avant de relancer le programme.
+
+### Le client n'arrive pas à se connecter
+
+Vérifiez les points suivants :
+
+-   le serveur est démarré ;
+-   l'adresse IP est correcte ;
+-   le port utilisé est bien UDP 4433 ;
+-   le pare-feu autorise UDP 4433 ;
+-   le client et le serveur utilisent le même port ;
+-   le certificat et le nom de serveur correspondent à la configuration
+    TLS.
+
+### Le client affiche un délai d'attente
+
+Vérifiez d'abord les journaux du serveur et la capture Wireshark. Un
+délai d'attente peut venir d'un problème réseau, d'une négociation qui
+échoue ou d'une réponse qui n'arrive pas.
+
+## Sécurité et publication sur GitHub
+
+Créez un fichier `.gitignore` à la racine :
+
+``` gitignore
+.venv/
+__pycache__/
+*.pyc
+key.pem
+.env
+```
+
+Ne publiez jamais votre clé privée `key.pem`.
+
+Pour une utilisation réelle :
+
+-   activez la vérification du certificat côté client ;
+-   utilisez un certificat valide pour le nom DNS du serveur ;
+-   protégez les clés privées et limitez leurs permissions ;
+-   gérez les erreurs et les délais d'attente ;
+-   contrôlez les accès réseau ;
+-   mettez à jour les dépendances ;
+-   évitez d'exposer inutilement le serveur sur Internet.
+
+## Exercices avancés
+
+### Niveau 1 --- Requêtes HTTP/3
+
+-   Modifier le chemin demandé (`:path`).
+-   Ajouter des en-têtes HTTP.
+-   Tester plusieurs requêtes.
+-   Afficher les codes de réponse.
+
+### Niveau 2 --- Flux QUIC
+
+-   Créer plusieurs flux.
+-   Comparer leurs identifiants.
+-   Étudier le multiplexage.
+-   Observer le comportement lors de pertes de paquets.
+
+### Niveau 3 --- Sécurité
+
+-   Configurer une validation TLS correcte.
+-   Comprendre les certificats et les autorités de certification.
+-   Étudier TLS 1.3.
+-   Protéger les clés privées.
+
+### Niveau 4 --- Développement
+
+-   Ajouter des routes HTTP/3.
+-   Envoyer et recevoir du JSON.
+-   Construire une petite API.
+-   Gérer plusieurs clients.
+-   Ajouter des journaux et une gestion des erreurs.
+
+### Niveau 5 --- Analyse réseau
+
+-   Capturer les paquets QUIC avec Wireshark.
+-   Comparer QUIC et TCP.
+-   Étudier les différences entre HTTP/2 et HTTP/3.
+-   Observer les effets de la latence et de la perte de paquets.
+
+## Conclusion
+
+Ce laboratoire permet de passer de la théorie à la pratique et de
+comprendre comment les données sont préparées, transportées, sécurisées,
+reçues et traitées dans une communication réseau moderne.
+
+**Apprendre en construisant. Comprendre en expérimentant.**
+
+**Technologies :** Python · aioquic · QUIC · HTTP/3 · UDP · TLS 1.3 ·
+OpenSSL · Wireshark · BlackArch Linux.
